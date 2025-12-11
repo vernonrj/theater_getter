@@ -1,6 +1,6 @@
 from argparse import ArgumentParser
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import time
 
 from bs4 import BeautifulSoup
@@ -71,7 +71,34 @@ def cinemagic_link_to_movie(url: str) -> list[Movie]:
 
 def fetch_clinton() -> list[Movie]:
     """fetches the movies from clinton street theater"""
-    pass
+    response = requests.get("https://cstpdx.com/schedule/month", headers={'User-Agent': "hello"})
+    response.raise_for_status()
+    soup = BeautifulSoup(response.content, 'html.parser')
+    # the monthly calendar seems to be organized into <article> tags, one for each movie
+    articles = soup.find_all('article', {'class': "tribe-events-calendar-month-mobile-events__mobile-event"})
+    movies = []
+    for each_article in articles:
+        dt = date.fromisoformat(each_article.find('time', datetime=True)['datetime'])
+        # each article contains a <time datetime=""> for the movie date, but this doesn't contain the time.
+        # for this we use the span, with text like "Sunday, November 30 @ 1:00 PM"
+        timespan = each_article.find('span', {'class': 'tribe-event-date-start'})
+        try:
+            # sometimes they put the year into the date
+            showtime = datetime.strptime(timespan.text, '%B %d, %Y @ %I:%M %p')
+        except ValueError:
+            # and sometimes they don't put the year in the date!
+            # in that case, we prepend the year to the string, so leap years are parsed correctly (or so python says...)
+            showtime = datetime.strptime(f"{dt.year} {timespan.text}", '%Y %A, %B %d @ %I:%M %p')
+        # the title and link are much easier to dig out than the time, at least
+        a_link = each_article.find('a')
+        href = a_link['href']
+        try:
+            title = a_link['title']
+        except KeyError:
+            # sometimes this is under a different name
+            title = a_link['aria-label']
+        movies.append(Movie(title=title, link=href, showtime=showtime))
+    return movies
 
 if __name__ == '__main__':
     main()
