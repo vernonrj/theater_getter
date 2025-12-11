@@ -1,6 +1,7 @@
 from argparse import ArgumentParser
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+import logging
 import time
 
 from bs4 import BeautifulSoup
@@ -12,8 +13,20 @@ class Movie:
     link: str
     showtime: datetime
 
+LOGGER = logging.getLogger('main')
+
 def main():
     matches = make_parser().parse_args()
+    logging.basicConfig()
+    LOGGER.info("fetching cinemagic movies")
+    cinemagic_movies: list[Movie] = fetch_cinemagic()
+    LOGGER.info("fetching clinton street theater movies")
+    clinton_movies: list[Movie] = fetch_clinton()
+    LOGGER.info("sorting movies by day...")
+    all_movies = sorted(cinemagic_movies + clinton_movies,
+                        key=lambda m: m.showtime)
+    for each_movie in all_movies:
+        print(each_movie)
 
 def make_parser() -> ArgumentParser:
     """makes the parser"""
@@ -35,8 +48,9 @@ def fetch_cinemagic() -> list[Movie]:
     movie_links: list[str] = [t['href'] for t in soup_links]
     # now get the "coming soon" links
     h2_coming_soon = soup.find('h2', string='Coming Soon')
-    p_coming_soon = h2_coming_soon.find_next('p').find_all('a')
-    movie_links += [t['href'] for t in p_coming_soon]
+    a_coming_soon = h2_coming_soon.find_next('p').find_all('a')
+    movie_links += [t['href'] for t in a_coming_soon]
+    assert movie_links, "no movies found. are there no upcoming movies?"
     # finally, turn all these links into movie showtimes
     movies = []
     for each_link in movie_links:
@@ -76,6 +90,7 @@ def fetch_clinton() -> list[Movie]:
     soup = BeautifulSoup(response.content, 'html.parser')
     # the monthly calendar seems to be organized into <article> tags, one for each movie
     articles = soup.find_all('article', {'class': "tribe-events-calendar-month-mobile-events__mobile-event"})
+    assert articles, "no articles found (the thing that should contain movies). are there no upcoming movies?"
     movies = []
     for each_article in articles:
         dt = date.fromisoformat(each_article.find('time', datetime=True)['datetime'])
